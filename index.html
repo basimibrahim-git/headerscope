@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HeaderScope - Email Header Analyzer</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #16191f; --muted: #5d6675; --line: #dfe3ea;
+    --accent: #2456d6; --good: #14804a; --warn: #a15c00; --bad: #c0271d; --info: #2456d6;
+    --good-bg: #e3f5ea; --warn-bg: #fdf0d8; --bad-bg: #fde5e3; --info-bg: #e5ecfc;
+    --mono: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101216; --panel: #191c22; --ink: #e8ebf0; --muted: #98a1b0; --line: #2b303a;
+      --accent: #7ea2ff; --good: #5fd08f; --warn: #f0b354; --bad: #ff7a70; --info: #7ea2ff;
+      --good-bg: #12301f; --warn-bg: #3a2a0c; --bad-bg: #3d1614; --info-bg: #18264a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 60px; }
+  header h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+  header p { margin: 4px 0 20px; color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 18px; margin-bottom: 16px; }
+  .panel h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted); }
+  textarea { width: 100%; height: 190px; resize: vertical; padding: 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    font: 12.5px/1.45 var(--mono); }
+  textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  @media (prefers-color-scheme: dark) { button.primary { color: #0b1020; } }
+  button:hover { filter: brightness(1.08); }
+  .note { color: var(--muted); font-size: 13px; margin-left: auto; }
+  .verdict { display: flex; gap: 16px; align-items: center; }
+  .score { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 24px; font-weight: 700; flex: none; border: 5px solid currentColor; }
+  .verdict h3 { margin: 0; font-size: 20px; }
+  .verdict p { margin: 2px 0 0; color: var(--muted); }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); } .info { color: var(--info); }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  .auth { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .auth .name { font-size: 12px; letter-spacing: 0.08em; color: var(--muted); }
+  .auth .res { font-size: 20px; font-weight: 700; text-transform: uppercase; }
+  .auth .det { font: 12px var(--mono); color: var(--muted); word-break: break-all; }
+  dl { display: grid; grid-template-columns: 120px 1fr; gap: 6px 14px; margin: 0; }
+  dt { color: var(--muted); } dd { margin: 0; word-break: break-word; }
+  ul.findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  ul.findings li { display: flex; gap: 10px; padding: 9px 12px; border-radius: 8px; align-items: baseline; }
+  ul.findings li.bad { background: var(--bad-bg); } ul.findings li.warn { background: var(--warn-bg); }
+  ul.findings li.good { background: var(--good-bg); } ul.findings li.info { background: var(--info-bg); }
+  ul.findings .tag { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; flex: none; width: 46px; }
+  ul.findings span.msg { color: var(--ink); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+  .bar { height: 8px; border-radius: 4px; background: var(--accent); min-width: 2px; }
+  .bar.slow { background: var(--bad); }
+  .scroll { overflow-x: auto; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; text-transform: uppercase;
+    letter-spacing: 0.08em; }
+  #out[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>HeaderScope</h1>
+    <p>Paste raw email headers. Get the delivery path, SPF / DKIM / DMARC results and spoofing signals. Runs fully in this browser tab: nothing is uploaded.</p>
+  </header>
+
+  <section class="panel">
+    <h2>Raw headers</h2>
+    <textarea id="src" spellcheck="false" placeholder="Paste the full message source or just the header block..."></textarea>
+    <div class="row">
+      <button class="primary" id="go">Analyze</button>
+      <button id="sampleBad">Load phishing sample</button>
+      <button id="sampleGood">Load clean sample</button>
+      <button id="clear">Clear</button>
+      <span class="note">Shortcut: Ctrl+Enter</span>
+    </div>
+  </section>
+
+  <div id="out" hidden>
+    <section class="panel"><div class="verdict" id="verdict"></div></section>
+    <section class="panel"><h2>Authentication</h2><div class="grid" id="auth"></div></section>
+    <section class="panel"><h2>Findings</h2><ul class="findings" id="findings"></ul></section>
+    <section class="panel"><h2>Message</h2><dl id="summary"></dl></section>
+    <section class="panel"><h2>Delivery path</h2><div class="scroll"><table id="hops"></table></div></section>
+    <section class="panel"><details><summary>All headers</summary><div class="scroll"><table id="all"></table></div></details></section>
+  </div>
+</main>
+
+<script>
+"use strict";
+
+// ---------- parsing ----------
+
+/** Split a raw message into unfolded [name, value] header pairs. Stops at the first blank line. */
+function parseHeaders(raw) {
+  const lines = raw.replace(/\r\n?/g, "\n").replace(/^\s+/, "").split("\n");
+  const headers = [];
+  for (const line of lines) {
+    if (line.trim() === "") { if (headers.length) break; else continue; }
+    if (/^[ \t]/.test(line) && headers.length) {
+      headers[headers.length - 1][1] += " " + line.trim();
+      continue;
+    }
+    const m = /^([!-9;-~]+):\s?(.*)$/.exec(line);
+    if (m) headers.push([m[1], m[2].trim()]);
+  }
+  return headers;
+}
+
+function getAll(headers, name) {
+  const n = name.toLowerCase();
+  return headers.filter(h => h[0].toLowerCase() === n).map(h => h[1]);
+}
+function getOne(headers, name) { return getAll(headers, name)[0] || ""; }
+
+/** Decode RFC 2047 encoded words (=?charset?B|Q?text?=). */
+function decodeWords(s) {
+  return s.replace(/=\?([^?]+)\?([bBqQ])\?([^?]*)\?=(\s+(?==\?))?/g, (all, cs, enc, text) => {
+    try {
+      let bytes;
+      if (enc.toUpperCase() === "B") {
+        bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
+      } else {
+        const t = text.replace(/_/g, " ").replace(/=([0-9A-Fa-f]{2})/g, (x, h) => String.fromCharCode(parseInt(h, 16)));
+        bytes = Uint8Array.from(t, c => c.charCodeAt(0));
+      }
+      return new TextDecoder(cs).decode(bytes);
+    } catch (e) { return all; }
+  });
+}
+
+/** Parse an address header into { name, email, domain }. */
+function parseAddress(v) {
+  v = decodeWords(v || "");
+  const angle = /<([^<>\s]+@[^<>\s]+)>/.exec(v);
+  const email = (angle ? angle[1] : (/[^\s<>"',;]+@[^\s<>"',;]+/.exec(v) || [""])[0]).toLowerCase();
+  const name = angle ? v.slice(0, angle.index).trim().replace(/^"|"$/g, "") : "";
+  return { name, email, domain: email.split("@")[1] || "" };
+}
+
+const MULTI_TLD = new Set(["co.uk","org.uk","ac.uk","gov.uk","com.au","net.au","org.au","co.nz","co.in",
+  "net.in","org.in","co.za","com.br","com.mx","co.jp","com.sg","com.my","com.pk","com.tr","com.cn",
+  "com.hk","co.kr","com.sa","com.eg","co.il","com.ar","com.ng","co.ke","ae.org","com.qa","com.kw"]);
+
+/** Approximate organizational domain (no full Public Suffix List offline). */
+function orgDomain(d) {
+  const p = (d || "").toLowerCase().replace(/\.$/, "").split(".");
+  if (p.length <= 2) return p.join(".");
+  const last2 = p.slice(-2).join(".");
+  return MULTI_TLD.has(last2) ? p.slice(-3).join(".") : last2;
+}
+const aligned = (a, b) => !!a && !!b && orgDomain(a) === orgDomain(b);
+
+function isPrivateIp(ip) {
+  return /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) ||
+    /^(::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(ip);
+}
+
+/** Parse one Received header into its parts. */
+function parseReceived(v) {
+  const semi = v.lastIndexOf(";");
+  const dateStr = semi >= 0 ? v.slice(semi + 1).trim() : "";
+  const body = semi >= 0 ? v.slice(0, semi) : v;
+  const pick = re => (re.exec(body) || [])[1] || "";
+  const t = Date.parse(dateStr.replace(/\s*\([^)]*\)\s*$/, ""));
+  const ip = pick(/\[(?:IPv6:)?([0-9a-fA-F:.]{3,})\]/) || pick(/\((?:[^()\s]+\s+)?\[?(\d{1,3}(?:\.\d{1,3}){3})\]?\)/);
+  return {
+    from: pick(/(?:^|\s)from\s+([^\s;()]+)/i),
+    by: pick(/(?:^|\s)by\s+([^\s;()]+)/i),
+    proto: pick(/(?:^|\s)with\s+([^\s;()]+)/i),
+    tls: /TLS|ESMTPS|cipher/i.test(body),
+    ip, dateStr, time: isNaN(t) ? null : t, raw: v
+  };
+}
+
+/** Collect method results (spf/dkim/dmarc) from every Authentication-Results header. */
+function parseAuth(headers) {
+  const out = { spf: null, dkim: [], dmarc: null };
+  const rank = { fail: 0, permerror: 1, softfail: 2, temperror: 3, none: 4, neutral: 5, pass: 6 };
+  for (const v of getAll(headers, "Authentication-Results")) {
+    const clean = v.replace(/\([^)]*\)/g, " ");
+    for (const part of clean.split(";")) {
+      const m = /^\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)(.*)$/i.exec(part);
+      if (!m) continue;
+      const method = m[1].toLowerCase(), result = m[2].toLowerCase(), rest = m[3];
+      const prop = k => (new RegExp(k + "\\s*=\\s*([^\\s;]+)", "i").exec(rest) || [])[1] || "";
+      if (method === "spf" && !out.spf) {
+        out.spf = { result, domain: (prop("smtp\\.mailfrom").split("@").pop() || prop("smtp\\.helo")).toLowerCase() };
+      } else if (method === "dkim") {
+        out.dkim.push({ result, domain: (prop("header\\.d") || prop("header\\.i").replace(/^.*@/, "")).toLowerCase(),
+          selector: prop("header\\.s") });
+      } else if (method === "dmarc" && !out.dmarc) {
+        out.dmarc = { result, domain: prop("header\\.from").toLowerCase() };
+      }
+    }
+  }
+  if (!out.spf) {
+    const r = /^\s*([a-z]+)/i.exec(getOne(headers, "Received-SPF"));
+    if (r) out.spf = { result: r[1].toLowerCase(), domain: "" };
+  }
+  out.dkim.sort((a, b) => (rank[b.result] ?? -1) - (rank[a.result] ?? -1));
+  return out;
+}
+
+// ---------- analysis ----------
+
+function analyze(raw) {
+  const headers = parseHeaders(raw);
+  const from = parseAddress(getOne(headers, "From"));
+  const replyTo = parseAddress(getOne(headers, "Reply-To"));
+  const returnPath = parseAddress(getOne(headers, "Return-Path"));
+  const auth = parseAuth(headers);
+  const hops = getAll(headers, "Received").map(parseReceived).reverse(); // oldest first
+  const dkimSigDomains = getAll(headers, "DKIM-Signature")
+    .map(v => ((/\bd\s*=\s*([^;\s]+)/i.exec(v) || [])[1] || "").toLowerCase()).filter(Boolean);
+  const findings = [];
+  const add = (sev, msg, pts) => findings.push({ sev, msg, pts: pts || 0 });
+
+  // SPF
+  if (!auth.spf) add("warn", "No SPF result recorded by the receiving server.", 10);
+  else if (auth.spf.result === "pass") {
+    if (auth.spf.domain && from.domain && !aligned(auth.spf.domain, from.domain))
+      add("warn", `SPF passed for ${auth.spf.domain}, which is not aligned with the From domain ${from.domain}. This pass does not count for DMARC.`, 8);
+    else add("good", "SPF passed" + (auth.spf.domain ? ` for ${auth.spf.domain}.` : "."));
+  } else if (/^(fail|softfail|permerror)$/.test(auth.spf.result))
+    add("bad", `SPF result is "${auth.spf.result}": the sending server is not authorized for ${auth.spf.domain || "the envelope domain"}.`, 25);
+  else add("warn", `SPF result is "${auth.spf.result}".`, 8);
+
+  // DKIM
+  const bestDkim = auth.dkim[0] && auth.dkim[0].result !== "none" ? auth.dkim[0] : null;
+  if (!bestDkim) {
+    if (dkimSigDomains.length) add("info", `DKIM signature present (d=${dkimSigDomains.join(", ")}) but no verification result was recorded.`, 5);
+    else add("warn", "Message is not DKIM signed.", 12);
+  } else if (bestDkim.result === "pass") {
+    const al = auth.dkim.find(d => d.result === "pass" && aligned(d.domain, from.domain));
+    if (al) add("good", `DKIM passed and is aligned with the From domain (d=${al.domain}).`);
+    else add("warn", `DKIM passed for ${bestDkim.domain || "an unknown domain"}, which is not aligned with the From domain ${from.domain}.`, 8);
+  } else add("bad", `DKIM result is "${bestDkim.result}"${bestDkim.domain ? " for d=" + bestDkim.domain : ""}: signature did not verify.`, 22);
+
+  // DMARC
+  if (!auth.dmarc) add("warn", "No DMARC result recorded. The From domain may have no DMARC policy, or the receiver does not check it.", 10);
+  else if (auth.dmarc.result === "pass") add("good", "DMARC passed: the visible From domain is authenticated.");
+  else if (auth.dmarc.result === "fail") add("bad", `DMARC failed for ${auth.dmarc.domain || from.domain}: the visible From address is not authenticated. Strong spoofing signal.`, 35);
+  else add("warn", `DMARC result is "${auth.dmarc.result}".`, 10);
+
+  // Identity mismatches
+  if (replyTo.email && from.domain && !aligned(replyTo.domain, from.domain))
+    add("bad", `Reply-To (${replyTo.email}) points to a different domain than From (${from.email}). Replies go to another party.`, 20);
+  if (returnPath.domain && from.domain && !aligned(returnPath.domain, from.domain))
+    add("info", `Return-Path domain (${returnPath.domain}) differs from From domain (${from.domain}). Normal for mailing services, suspicious otherwise.`, 4);
+  const nameEmail = /[^\s<>"']+@[^\s<>"']+\.[a-z]{2,}/i.exec(from.name);
+  if (nameEmail && nameEmail[0].toLowerCase() !== from.email)
+    add("bad", `Display name shows the address "${nameEmail[0]}" but the real sender is ${from.email}. Display-name spoofing.`, 25);
+  for (const [label, d] of [["From", from.domain], ["Reply-To", replyTo.domain], ["Return-Path", returnPath.domain]])
+    if (/(^|\.)xn--/.test(d)) add("warn", `${label} domain ${d} is punycode (internationalized). Check for a lookalike of a known brand.`, 12);
+  if (!from.email) add("warn", "No parsable From address.", 10);
+  const msgId = getOne(headers, "Message-ID");
+  const idDom = (/@([^>\s]+)>?\s*$/.exec(msgId) || [])[1] || "";
+  if (!msgId) add("info", "No Message-ID header. Legitimate mail servers almost always add one.", 5);
+  else if (idDom && from.domain && !aligned(idDom, from.domain) && !aligned(idDom, returnPath.domain))
+    add("info", `Message-ID domain (${idDom}) matches neither From nor Return-Path.`, 3);
+
+  // Path
+  let prev = null, total = 0;
+  hops.forEach((h, i) => {
+    h.delay = (h.time !== null && prev !== null) ? Math.round((h.time - prev) / 1000) : null;
+    if (h.time !== null) prev = h.time;
+    if (h.delay !== null) {
+      if (h.delay > 0) total += h.delay;
+      if (h.delay >= 300) add("warn", `Hop ${i + 1} (${h.by || "unknown"}) held the message for ${fmtDur(h.delay)}.`, 3);
+      if (h.delay < -120) add("info", `Hop ${i + 1} timestamp is ${fmtDur(-h.delay)} earlier than the hop before it: clock skew or a forged Received line.`, 4);
+    }
+  });
+  const origin = hops.find(h => h.ip && !isPrivateIp(h.ip));
+  if (hops.length && hops.every(h => !h.tls)) add("info", "No hop reports TLS. The message may have travelled unencrypted.", 3);
+  const sent = Date.parse(getOne(headers, "Date"));
+  if (!isNaN(sent) && hops.length && hops[0].time !== null && Math.abs(hops[0].time - sent) > 3600e3)
+    add("info", `Date header differs from the first hop by ${fmtDur(Math.abs(hops[0].time - sent) / 1000)}.`, 3);
+
+  // Spam verdict headers
+  const spamFlag = getOne(headers, "X-Spam-Flag") || getOne(headers, "X-Spam-Status");
+  if (/^\s*yes/i.test(spamFlag)) add("bad", "A spam filter on the path flagged this message as spam.", 15);
+  const scl = /SCL:(\d+)/.exec(getOne(headers, "X-Forefront-Antispam-Report"));
+  if (scl && +scl[1] >= 5) add("bad", `Microsoft spam confidence level is ${scl[1]} (5 or more means spam).`, 15);
+
+  const risk = Math.min(100, findings.reduce((s, f) => s + f.pts, 0));
+  const order = { bad: 0, warn: 1, info: 2, good: 3 };
+  findings.sort((a, b) => order[a.sev] - order[b.sev]);
+  return { headers, from, replyTo, returnPath, auth, hops, findings, risk, total, origin,
+    subject: decodeWords(getOne(headers, "Subject")), to: decodeWords(getOne(headers, "To")),
+    date: getOne(headers, "Date"), msgId };
+}
+
+function fmtDur(s) {
+  s = Math.round(s);
+  if (s < 60) return s + " s";
+  if (s < 3600) return Math.floor(s / 60) + " min " + (s % 60) + " s";
+  return Math.floor(s / 3600) + " h " + Math.floor((s % 3600) / 60) + " min";
+}
+
+// ---------- rendering (textContent only: header data is untrusted) ----------
+
+const $ = id => document.getElementById(id);
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in (props || {})) k === "class" ? e.className = props[k] : k === "style" ? e.style.cssText = props[k] : e.setAttribute(k, props[k]);
+  for (const kid of kids) e.append(kid);
+  return e;
+}
+
+function authCard(name, r, detail) {
+  const res = r ? r.result : "none";
+  const cls = res === "pass" ? "good" : /^(fail|softfail|permerror)$/.test(res) ? "bad" : "warn";
+  return el("div", { class: "auth" }, el("div", { class: "name" }, name),
+    el("div", { class: "res " + cls }, r ? res : "no result"), el("div", { class: "det" }, detail || " "));
+}
+
+function render(a) {
+  const cls = a.risk >= 50 ? "bad" : a.risk >= 20 ? "warn" : "good";
+  const title = a.risk >= 50 ? "High risk: likely spoofed or phishing" : a.risk >= 20 ? "Caution: some checks did not pass" : "Looks authentic";
+  const sub = `${a.headers.length} headers, ${a.hops.length} hops` + (a.total ? `, ${fmtDur(a.total)} in transit` : "") +
+    (a.origin ? `, origin IP ${a.origin.ip}` : "");
+  $("verdict").replaceChildren(el("div", { class: "score " + cls, title: "Risk score, 0 to 100" }, String(a.risk)),
+    el("div", null, el("h3", { class: cls }, title), el("p", null, sub)));
+
+  const dk = a.auth.dkim[0];
+  $("auth").replaceChildren(
+    authCard("SPF", a.auth.spf, a.auth.spf && a.auth.spf.domain ? "mailfrom=" + a.auth.spf.domain : ""),
+    authCard("DKIM", dk, dk && dk.domain ? "d=" + dk.domain + (dk.selector ? " s=" + dk.selector : "") : ""),
+    authCard("DMARC", a.auth.dmarc, a.auth.dmarc && a.auth.dmarc.domain ? "header.from=" + a.auth.dmarc.domain : ""));
+
+  $("findings").replaceChildren(...a.findings.map(f => el("li", { class: f.sev },
+    el("span", { class: "tag " + f.sev }, { bad: "FAIL", warn: "WARN", info: "INFO", good: "OK" }[f.sev]),
+    el("span", { class: "msg" }, f.msg))));
+
+  const rows = [["From", (a.from.name ? a.from.name + " " : "") + (a.from.email ? "<" + a.from.email + ">" : "")],
+    ["To", a.to], ["Subject", a.subject], ["Date", a.date], ["Reply-To", a.replyTo.email],
+    ["Return-Path", a.returnPath.email], ["Message-ID", a.msgId]].filter(r => r[1]);
+  $("summary").replaceChildren(...rows.flatMap(r => [el("dt", null, r[0]), el("dd", null, r[1])]));
+
+  const max = Math.max(1, ...a.hops.map(h => h.delay || 0));
+  const head = el("tr", null, ...["#", "Delay", "", "From", "By", "Protocol", "Time"].map(t => el("th", null, t)));
+  $("hops").replaceChildren(head, ...a.hops.map((h, i) => {
+    const d = h.delay;
+    const bar = el("div", { class: "bar" + (d >= 300 ? " slow" : ""), style: `width:${d > 0 ? Math.max(2, d / max * 100) : 0}px` });
+    return el("tr", null, el("td", null, String(i + 1)),
+      el("td", null, d === null ? "-" : fmtDur(d)), el("td", { style: "width:110px" }, bar),
+      el("td", { class: "mono" }, (h.from || "-") + (h.ip ? " [" + h.ip + "]" : "")),
+      el("td", { class: "mono" }, h.by || "-"),
+      el("td", { class: "mono" }, (h.proto || "-") + (h.tls ? " (TLS)" : "")),
+      el("td", { class: "mono" }, h.time !== null ? new Date(h.time).toISOString().replace("T", " ").slice(0, 19) + "Z" : (h.dateStr || "-")));
+  }));
+  if (!a.hops.length) $("hops").replaceChildren(el("tr", null, el("td", null, "No Received headers found.")));
+
+  $("all").replaceChildren(el("tr", null, el("th", null, "Header"), el("th", null, "Value")),
+    ...a.headers.map(h => el("tr", null, el("td", { style: "white-space:nowrap" }, h[0]), el("td", { class: "mono" }, h[1]))));
+  $("out").hidden = false;
+}
+
+function run() {
+  const raw = $("src").value;
+  if (!raw.trim()) { $("out").hidden = true; return; }
+  const a = analyze(raw);
+  if (!a.headers.length) {
+    $("out").hidden = false;
+    $("verdict").replaceChildren(el("div", null, el("h3", { class: "warn" }, "No headers found"),
+      el("p", null, "Paste the raw message source. In Gmail use Show original, in Outlook use View message details.")));
+    for (const id of ["auth", "findings", "summary", "hops", "all"]) $(id).replaceChildren();
+    return;
+  }
+  render(a);
+}
+
+// ---------- samples (fictional, reserved example domains and documentation IPs) ----------
+
+const SAMPLE_BAD = `Delivered-To: maria@contoso.example
+Received: by 2002:a05:6402:1a2b:0:0:0:0 with SMTP id k11csp1234567edx;
+        Mon, 30 Nov 2026 09:22:41 -0800 (PST)
+Received: from mx.inbound.example (mx.inbound.example. [203.0.113.25])
+        by mx.contoso.example with ESMTPS id d9si8812345qka.211.2026.11.30.09.22.40
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+        Mon, 30 Nov 2026 09:22:40 -0800 (PST)
+Received: from vps-4471.cheaphost.example (unknown [198.51.100.77])
+        by mx.inbound.example (Postfix) with ESMTP id 4F2A91C0;
+        Mon, 30 Nov 2026 17:14:05 +0000 (UTC)
+Received: from localhost (localhost [127.0.0.1])
+        by vps-4471.cheaphost.example (Postfix) with ESMTP id 9B1D3A;
+        Mon, 30 Nov 2026 17:14:01 +0000 (UTC)
+Authentication-Results: mx.contoso.example;
+       spf=softfail (domain of transitioning billing@paypa1-secure.example does not designate 198.51.100.77 as permitted sender) smtp.mailfrom=billing@paypa1-secure.example;
+       dkim=none;
+       dmarc=fail (p=REJECT sp=REJECT dis=NONE) header.from=bigbank.example
+Return-Path: <billing@paypa1-secure.example>
+From: "security@bigbank.example" <notice@bigbank.example>
+Reply-To: account-review@xn--bgbank-9ya.example
+To: maria@contoso.example
+Subject: =?UTF-8?B?VXJnZW50OiB5b3VyIGFjY291bnQgaXMgc3VzcGVuZGVk?=
+Date: Mon, 30 Nov 2026 17:14:00 +0000
+Message-ID: <20261130171400.9B1D3A@vps-4471.cheaphost.example>
+X-Spam-Flag: YES
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+
+body is ignored`;
+
+const SAMPLE_GOOD = `Delivered-To: maria@contoso.example
+Received: from mail-out2.fabrikam.example (mail-out2.fabrikam.example. [192.0.2.44])
+        by mx.contoso.example with ESMTPS id q4si1122334pfa.12.2026.11.30.02.10.07
+        (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384);
+        Mon, 30 Nov 2026 02:10:07 -0800 (PST)
+Received: from app-7.internal.fabrikam.example (app-7.internal [10.4.2.17])
+        by mail-out2.fabrikam.example (Postfix) with ESMTPS id 77AB12;
+        Mon, 30 Nov 2026 10:10:05 +0000 (UTC)
+Authentication-Results: mx.contoso.example;
+       dkim=pass header.i=@fabrikam.example header.s=s2026 header.b=Ab12Cd34;
+       spf=pass (domain of bounce@mail.fabrikam.example designates 192.0.2.44 as permitted sender) smtp.mailfrom=bounce@mail.fabrikam.example;
+       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=fabrikam.example
+Return-Path: <bounce@mail.fabrikam.example>
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=fabrikam.example; s=s2026;
+        h=from:to:subject:date:message-id; bh=abc=; b=Ab12Cd34
+From: Fabrikam Billing <billing@fabrikam.example>
+To: maria@contoso.example
+Subject: Your November invoice
+Date: Mon, 30 Nov 2026 10:10:04 +0000
+Message-ID: <inv-88213@fabrikam.example>
+MIME-Version: 1.0`;
+
+$("go").onclick = run;
+$("sampleBad").onclick = () => { $("src").value = SAMPLE_BAD; run(); };
+$("sampleGood").onclick = () => { $("src").value = SAMPLE_GOOD; run(); };
+$("clear").onclick = () => { $("src").value = ""; $("out").hidden = true; $("src").focus(); };
+$("src").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) run(); });
+</script>
+</body>
+</html>
